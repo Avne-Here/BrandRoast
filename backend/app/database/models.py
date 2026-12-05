@@ -2,6 +2,7 @@
 from sqlalchemy import (
     Column,
     Integer,
+    Date,
     String,
     Text,
     ForeignKey,
@@ -52,3 +53,21 @@ class CampaignCache(Base):
             name="unique_business_pair"
         ),
     )
+
+
+class SharedCampaign(Base):
+    __tablename__ = "shared_campaigns"
+
+    token = Column(String(32), primary_key=True)
+    fingerprint = Column(String(64), nullable=False, unique=True)
+    # Immutable snapshot containing only explicitly published card fields.
+    card = Column(JSON, nullable=False)
+
+
+class EngagementCount(Base):
+    __tablename__ = "engagement_counts"
+
+    day = Column(Date, primary_key=True)
+    event = Column(String(40), primary_key=True)
+    referral = Column(String(32), primary_key=True, default="")
+    count = Column(Integer, nullable=False, default=0)

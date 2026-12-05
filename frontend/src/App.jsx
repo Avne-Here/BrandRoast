@@ -1,299 +1,198 @@
-import { useState, useEffect, useRef } from "react";
-import { playCollabChaos, trackEvent, getStats } from "./api";
-import { Download, Share2, Link2, ArrowLeft, Sparkles } from "lucide-react";
-import html2canvas from "html2canvas";
+import { useEffect, useRef, useState } from "react";
+import { api, referral, track, waitlistUrl } from "./api";
+import { Invitation, InviteButton } from "./Invitation";
+import { Campaign, Card } from "./Campaign";
+
+const fields = [
+  ["business_name", "Business name", 2, 100], ["industry", "Industry", 2, 100],
+  ["location", "City and country", 2, 150], ["target_audience", "Target audience", 2, 200],
+  ["business_description", "What does your business offer?", 10, 1000],
+  ["collaboration_goal", "What would a collaboration help you achieve?", 5, 500],
+];
+
+function Waitlist() {
+  const ref = referral(), href = waitlistUrl(ref);
+  return <aside className="waitlist"><div><p className="eyebrow">From the makers of BrandRoast</p>
+    <h2>Meet Jammie.</h2><p>Your AI teammate for growing your brand.</p></div>
+    {href ? <a className="btn" href={href} target="_blank" rel="noopener noreferrer" onClick={() => track("waitlist_clicked", ref)}>Visit the Jammie waitlist ↗</a>
+      : <p>The waitlist link is unavailable.</p>}</aside>;
+}
+
+function Registration({ onSave }) {
+  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const started = useRef(false);
+  async function submit(e) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const body = Object.fromEntries([...new FormData(form)].map(([k,v]) => [k, v.trim()]));
+    for (const [k,,min] of fields) {
+      if (body[k].length < min) { setError("Please complete " + fields.find(f => f[0] === k)[1] + "."); form.elements[k].focus(); return; }
+    }
+    setBusy(true); setError("");
+    try {
+      const { data } = await api("/register-business" + (referral() ? "?ref=" + referral() : ""), { method: "POST", body });
+      onSave(data); form.reset(); started.current = false;
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  return <details className="panel" id="register"><summary>Register your business</summary>
+    <p className="mt-3">Use public business information. Registered profiles are listed in BrandRoast and used to generate partner proposals.</p>
+    <form className="field-grid" onSubmit={submit} onChange={() => { if (!started.current) { track("registration_started", referral()); started.current = true; } }}>
+      {fields.map(([name, label, min, max], i) => <label key={name} className={i > 3 ? "wide" : ""}>{label}
+        {i > 3 ? <textarea name={name} required minLength={min} maxLength={max} rows={2}/>
+          : <input name={name} required minLength={min} maxLength={max} />}</label>)}
+      {error && <p role="alert" className="wide notice">{error}</p>}
+      <button className="btn primary wide" disabled={busy}>{busy ? "Registering…" : "Register business"}</button>
+    </form></details>;
+}
+
+function Matches({ id, profiles }) {
+  const [state, setState] = useState({ phase: "idle", items: [] });
+  const [open, setOpen] = useState(null);
+  const active = useRef(null);
+  useEffect(() => () => active.current?.abort(), []);
+  async function load() {
+    if (active.current) return;
+    const ctrl = new AbortController(); active.current = ctrl;
+    setState(s => ({ ...s, phase: "loading", error: null }));
+    track("matches_requested", referral());
+    try {
+      const { data } = await api("/matches?include_campaign=false&business_id=" + id + "&limit=2", { signal: ctrl.signal });
+      if (!Array.isArray(data)) throw Error("The API returned an unexpected match list.");
+      if (ctrl.signal.aborted) return;
+      const items = data.slice(0, 2);
+      setState({ phase: "done", items });
+      setOpen(items.length ? items[0].business1_id + "-" + items[0].business2_id : null);
+      if (data.length) track("matches_displayed", referral());
+    } catch (e) {
+      if (!ctrl.signal.aborted) setState(s => ({ ...s, phase: "error", error: e.message }));
+    } finally { active.current = null; }
+  }
+  const loading = state.phase === "loading";
+  return <div className="mt-4"><button className="btn primary" disabled={!id || loading} onClick={() => load()}>{loading ? "Finding matches…" : "Get matches"}</button>
+    {state.error && <p className="notice" role="alert">{state.error}</p>}
+    {state.phase === "done" && !state.items.length && <p className="notice" role="status">{profiles.length < 2 ?
+      "A second registered business is needed before we can compare partners." :
+      "We found too little shared evidence in these profiles. Partners need at least two compatibility signals, including audience, offerings or descriptions."}</p>}
+    {!!state.items.length && <div className="mt-6 space-y-4"><p className="eyebrow" role="status">{state.items.length === 1 ? "1 collaboration opportunity" : "Top 2 collaboration opportunities"}</p>
+      {state.items.map(m => {
+        const key = m.business1_id + "-" + m.business2_id;
+        return <article key={key} className="match"><div className="match-head"><h3>{m.business1} × {m.business2}</h3><strong>{m.score}/100</strong></div>
+          <h4>Why you match</h4><ul className="list-disc pl-5">{m.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
+          <InviteButton match={m} />
+          <button className="text-action" aria-expanded={open === key} onClick={() => setOpen(open === key ? null : key)}>{open === key ? "Close campaign" : "Open campaign"}</button>
+          {open === key && <Campaign match={m} />}</article>;
+      })}
+      </div>}
+  </div>;
+}
+
+const categories = [
+  ["Finance", "🪙", /\b(finance|financial|fintech|accounting|banking|insurance)\b/i],
+  ["Fashion", "🧵", /\b(fashion|clothing|apparel|boutique|textiles?)\b/i],
+  ["Bakery", "🥐", /\b(bakery|bakeries|baking|pastry|patisserie|cakes?)\b/i],
+  ["Fitness", "🏃", /\b(fitness|gym|yoga|pilates|sports?|coaching)\b/i],
+  ["Food & drink", "☕", /\b(food|beverages?|café|cafe|coffee|restaurant|catering)\b/i],
+  ["Beauty", "💄", /\b(beauty|salon|skincare|cosmetics)\b/i],
+  ["Technology", "💻", /\b(tech|technology|software|saas|it)\b/i],
+  ["Other", "🃏", null],
+];
+
+function categoryOf(profile) {
+  return categories.find(([, , pattern]) => pattern?.test(profile.industry || ""))?.[0] || "Other";
+}
+
+function CategoryGame({ profiles, registeredId }) {
+  const registered = profiles.find(b => b.id === registeredId);
+  const [category, setCategory] = useState(registered ? categoryOf(registered) : "");
+  const [deck, setDeck] = useState(registered ? [registered, ...profiles.filter(b =>
+    b.id !== registered.id && categoryOf(b) === categoryOf(registered))] : []);
+  const [position, setPosition] = useState(0);
+  const card = deck[position];
+
+  function pick(name) {
+    const next = profiles.filter(b => categoryOf(b) === name);
+    for (let i = next.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [next[i], next[j]] = [next[j], next[i]];
+    }
+    setCategory(name); setDeck(next); setPosition(0);
+  }
+
+  return <><h2>Pick a business type</h2>
+    <p className="mt-2">Choose a deck to draw a registered business and reveal its potential partners.</p>
+    <div className="type-grid" role="group" aria-label="Business types">
+      {categories.map(([name, icon]) => <button type="button" key={name} className="type-card"
+        aria-pressed={category === name} onClick={() => pick(name)}>
+        <span aria-hidden="true">{icon}</span>{name}</button>)}
+    </div>
+    {category && <div className="drawn-card" aria-live="polite">
+      {card ? <><p className="eyebrow">{category} · Card {position + 1} of {deck.length}</p>
+        <h3>{card.business_name}</h3><p>{[card.industry, card.location].filter(Boolean).join(" · ")}</p>
+        {deck.length > 1 && <button className="text-action" onClick={() => setPosition((position + 1) % deck.length)}>Draw another card</button>}
+      </> : <><p>The {category} deck is empty.</p>
+        <button className="text-action" onClick={() => {
+          const register = document.getElementById("register");
+          register.open = true;
+          register.querySelector("input").focus();
+        }}>Register a business for this deck</button></>}
+    </div>}
+    {card && <Matches key={card.id} id={card.id} profiles={profiles} />}
+  </>;
+}
+
+function Directory() {
+  const [profiles, setProfiles] = useState([]), [registeredId, setRegisteredId] = useState(null);
+  const [state, setState] = useState("loading"), [saved, setSaved] = useState(""), [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    api("/businesses", { signal: ctrl.signal }).then(({ data }) => {
+      if (ctrl.signal.aborted) return;
+      if (!Array.isArray(data)) throw Error("Unexpected business directory response.");
+      setProfiles(data); setState("ready");
+    }).catch(e => { if (!ctrl.signal.aborted) setState(e.message); });
+    return () => ctrl.abort();
+  }, [refresh]);
+  function onSave(data) {
+    setRegisteredId(data.id); setSaved(data.business_name + " is registered.");
+    setState("loading"); setRefresh(v => v + 1);
+    document.getElementById("register").open = false;
+  }
+  return <><header className="intro"><p className="eyebrow">The collaboration studio</p><h1>Find your next<br/><em>brand partner.</em></h1>
+    <p>Discover businesses that fit yours and give both partners a campaign they can put into action.</p></header>
+    <Registration onSave={onSave}/>{saved && <p className="notice" role="status">{saved}</p>}
+    <section className="panel">
+      {state === "loading" ? <p role="status">Loading businesses…</p> : state !== "ready" ?
+        <div role="alert" className="notice">{state} <button className="text-action" onClick={() => { setState("loading"); setRefresh(v => v + 1); }}>Retry directory</button></div> :
+        <CategoryGame profiles={profiles} registeredId={registeredId} />}
+    </section></>;
+}
+
+function Shared({ token }) {
+  const [state, setState] = useState({}), [retry, setRetry] = useState(0);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    api("/shared/" + encodeURIComponent(token), { signal: ctrl.signal }).then(({ data }) => {
+      if (!ctrl.signal.aborted) setState({ data });
+    }).catch(e => { if (!ctrl.signal.aborted) setState({ error: e.message }); });
+    return () => ctrl.abort();
+  }, [token, retry]);
+  const ref = referral();
+  return <section className="my-6 space-y-5"><h1 className="text-4xl">{state.data?.kind === "invitation" ? "Collaboration invitation" : "Shared campaign"}</h1>
+    {state.data ? (state.data.kind === "invitation" ? <Invitation card={state.data} token={token}/> : <Card card={state.data}/>) : state.error ? <p className="notice" role="alert">{state.error} <button className="text-action" onClick={() => { setState({}); setRetry(v => v + 1); }}>Retry</button></p> : <p role="status">Loading the campaign…</p>}
+    <a className="btn primary" href={window.location.pathname + (ref ? "?ref=" + ref : "")}>Find your own collaboration</a></section>;
+}
 
 export default function App() {
-  const [step, setStep] = useState(1);
-  const [loading, setLoading] = useState(false);
-  const [brandInput, setBrandInput] = useState("");
-  const [result, setResult] = useState(null);
-  const [stats, setStats] = useState(null);
-  const [refBy, setRefBy] = useState("");
-
+  const tracked = useRef(false);
+  const params = new URLSearchParams(window.location.search);
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const referral = params.get("ref_by");
-    if (referral) setRefBy(referral);
+    if (!tracked.current) {
+      track("page_viewed", referral());
+      if (referral() && new URLSearchParams(window.location.search).has("campaign")) track("referral_opened", referral());
+      tracked.current = true;
+    }
   }, []);
-
-  useEffect(() => {
-    getStats().then(setStats);
-  }, []);
-
-  const handleRoast = async () => {
-    setLoading(true);
-    const data = await playCollabChaos({ brand_input: brandInput, ref_by: refBy });
-    setResult(data);
-    setLoading(false);
-    setStep(2);
-  };
-
-  const resetGame = () => {
-    setStep(1);
-    setBrandInput("");
-    setResult(null);
-  };
-
-  return (
-    <div className="min-h-screen">
-      {/* Top Scrolling Ticker */}
-      <div className="w-full bg-burntToast text-warmCream py-1.5 overflow-hidden border-b-2 border-burntToast">
-        <div className="marquee-container font-mono text-[10px] sm:text-xs uppercase font-bold flex">
-          <div className="whitespace-nowrap animate-[marquee_20s_linear_infinite]">
-            🍓 FRESH IDEAS SPREAD DAILY · ZERO SIGN-UP · ROAST + MATCH IN 20 SECONDS · BUILT FOR D2C FOUNDERS · 🍓 FRESH IDEAS SPREAD DAILY · ZERO SIGN-UP · ROAST + MATCH IN 20 SECONDS · BUILT FOR D2C FOUNDERS ·
-          </div>
-          <div className="whitespace-nowrap animate-[marquee_20s_linear_infinite]">
-            🍓 FRESH IDEAS SPREAD DAILY · ZERO SIGN-UP · ROAST + MATCH IN 20 SECONDS · BUILT FOR D2C FOUNDERS · 🍓 FRESH IDEAS SPREAD DAILY · ZERO SIGN-UP · ROAST + MATCH IN 20 SECONDS · BUILT FOR D2C FOUNDERS ·
-          </div>
-        </div>
-      </div>
-
-      <div className="max-w-[540px] mx-auto px-4 pb-12">
-        <header className="flex items-center justify-between py-6 mb-4">
-          <div className="bg-strawberryRed text-warmCream brutal-pill px-3.5 py-1.5 font-bold font-condensed text-sm sm:text-base">
-            🍓 JAMMIE · COLLAB CHAOS
-          </div>
-          {stats && (
-            <div className="bg-[#FDE047] text-burntToast brutal-pill px-3 py-1.5 font-mono text-[10px] sm:text-xs font-bold whitespace-nowrap">
-              🔥 {stats.total_plays || 47} COLLABS COOKED
-            </div>
-          )}
-        </header>
-
-        {refBy && (
-          <div className="mb-6 p-3 bg-marmalade text-burntToast font-condensed text-sm uppercase border-2 border-burntToast rounded-xl shadow-[4px_4px_0px_#1E1412] text-center font-bold">
-            Challenged by a fellow founder — drop your brand below
-          </div>
-        )}
-
-        {step === 1 && (
-          <div className="brutal-card p-6 sm:p-8">
-            <div className="bg-marmalade text-burntToast brutal-pill px-3 py-1 text-xs font-mono font-bold -rotate-2 inline-block mb-4">
-              ⚡ THE D2C BRAND ROAST & MASHUP TOY
-            </div>
-
-            <h1 className="font-condensed text-5xl sm:text-6xl font-black uppercase leading-[0.95] tracking-normal text-burntToast mb-4">
-              TWO BRANDS.<br/>
-              ONE <span className="bg-[#FDE047] px-2 border-2 border-burntToast inline-block -rotate-1">ROAST.</span><br/>
-              ONE <span className="bg-strawberryRed text-warmCream px-2 border-2 border-burntToast inline-block rotate-1 mt-1">UNEXPECTED COLLAB.</span>
-            </h1>
-
-            <p className="font-sans text-sm sm:text-base text-burntToast/80 mb-6 leading-tight">
-              Type your brand. Watch Jammie roast your customer habits and pair you with a peer brand nobody saw coming.
-            </p>
-
-            <input
-              type="text"
-              placeholder="Enter your brand name or store URL..."
-              className="w-full bg-white border-[2.5px] border-burntToast rounded-xl px-4 py-4 text-base font-medium shadow-[4px_4px_0px_#1E1412] focus:outline-none focus:ring-2 focus:ring-marmalade mb-6"
-              value={brandInput}
-              onChange={(e) => setBrandInput(e.target.value)}
-            />
-
-            <div className="flex flex-wrap gap-2 mb-8">
-              <button
-                onClick={() => setBrandInput("Mazo (Indo-Western)")}
-                className="px-4 py-2 bg-[#FFE4E6] text-burntToast brutal-pill text-xs font-mono font-bold hover:-translate-y-0.5 transition flex items-center gap-1"
-              >
-                👗 Mazo
-              </button>
-              <button
-                onClick={() => setBrandInput("Celénor (Skincare)")}
-                className="px-4 py-2 bg-[#FEF3C7] text-burntToast brutal-pill text-xs font-mono font-bold hover:-translate-y-0.5 transition flex items-center gap-1"
-              >
-                ✨ Celénor
-              </button>
-              <button
-                onClick={() => setBrandInput("BeanCraft Coffee")}
-                className="px-4 py-2 bg-[#F3E8FF] text-burntToast brutal-pill text-xs font-mono font-bold hover:-translate-y-0.5 transition flex items-center gap-1"
-              >
-                ☕ BeanCraft
-              </button>
-            </div>
-
-            <button
-              onClick={() => {
-                if (!brandInput) {
-                  setBrandInput("BeanCraft Coffee");
-                  return;
-                }
-                handleRoast();
-              }}
-              disabled={loading}
-              className="w-full brutal-btn bg-strawberryRed text-warmCream font-condensed text-2xl sm:text-3xl tracking-wide uppercase py-4"
-            >
-              {loading ? (
-                <div className="flex items-center justify-center gap-3">
-                  <span className="font-mono text-sm animate-pulse">COOKING YOUR ROAST...</span>
-                  <span className="animate-spin w-5 h-5 border-3 border-warmCream rounded-full border-t-transparent"></span>
-                </div>
-              ) : "Roast & Match My Brand"}
-            </button>
-          </div>
-        )}
-
-        {step === 2 && result && (
-          <div className="space-y-8">
-            <div>
-              <h2 className="font-condensed text-3xl font-black uppercase text-center tracking-tight mb-6">THE ROAST BATTLE</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="p-5 border-[2.5px] border-burntToast bg-[#FFFDF9] rounded-2xl shadow-[6px_6px_0px_#1E1412] relative">
-                  <div className="absolute -top-3 left-4 bg-[#FDE047] text-burntToast border-2 border-burntToast px-3 py-0.5 text-[10px] font-mono font-bold uppercase rotate-[-2deg]">
-                    ROAST #1
-                  </div>
-                  <p className="text-sm sm:text-base leading-relaxed pt-2 font-medium">"{result.roast_a}"</p>
-                </div>
-                <div className="p-5 border-[2.5px] border-burntToast bg-[#FFFDF9] rounded-2xl shadow-[6px_6px_0px_#1E1412] relative">
-                  <div className="absolute -top-3 left-4 bg-marmalade text-burntToast border-2 border-burntToast px-3 py-0.5 text-[10px] font-mono font-bold uppercase rotate-[2deg]">
-                    ROAST #2
-                  </div>
-                  <p className="text-sm sm:text-base leading-relaxed pt-2 font-medium">"{result.roast_b}"</p>
-                </div>
-              </div>
-            </div>
-
-            <div id="collab-share-card" className="bg-warmCream border-[3px] border-burntToast rounded-2xl shadow-[8px_8px_0px_#1E1412] overflow-hidden">
-              <div className="bg-burntToast text-[#FDE047] py-3 px-6 flex justify-between items-center">
-                <span className="font-mono text-xs font-bold uppercase tracking-widest">WHO SAW THIS COMING? 👀</span>
-                <span className="font-mono text-[10px] font-bold opacity-80">JAMMIE EDITORIAL</span>
-              </div>
-
-              <div className="p-8 text-center">
-                <h3 className="font-condensed text-4xl sm:text-5xl font-black uppercase leading-none text-burntToast mb-6 tracking-tight break-words">
-                  {result.brand_a}<br/>
-                  <span className="text-strawberryRed text-3xl">×</span><br/>
-                  {result.brand_b}
-                </h3>
-
-                <div className="inline-block bg-strawberryRed text-warmCream brutal-pill px-4 py-1.5 font-mono text-xs font-bold uppercase mb-8">
-                  Peer Tier Match · ₹0 CAC
-                </div>
-
-                <div className="bg-[#FDE047] border-2 border-burntToast p-5 rounded-xl shadow-[4px_4px_0px_#1E1412] mb-6">
-                  <h4 className="font-condensed text-3xl font-black uppercase text-burntToast mb-2 leading-none tracking-tight">
-                    {result.collab_title}
-                  </h4>
-                  <p className="text-burntToast italic font-bold text-sm sm:text-base opacity-90">
-                    "{result.collab_tagline}"
-                  </p>
-                </div>
-
-                <p className="text-base leading-snug text-burntToast font-medium mb-8 px-2">
-                  {result.collab_concept}
-                </p>
-
-                <div className="bg-white border-2 border-burntToast p-4 rounded-xl text-left relative overflow-hidden">
-                  <div className="absolute top-0 right-0 bg-burntToast text-warmCream px-3 py-0.5 font-mono text-[10px] font-bold uppercase">
-                    WHY IT WORKS
-                  </div>
-                  <p className="text-sm leading-relaxed text-burntToast mt-2 font-medium italic">
-                    {result.why_it_works}
-                  </p>
-                </div>
-              </div>
-
-              <div className="bg-burntToast/5 py-4 border-t-2 border-burntToast border-dashed text-center">
-                <p className="font-mono text-[11px] font-bold text-burntToast/60 uppercase tracking-tighter">
-                  🍓 Cooked up by Jammie · collabchaos.jammie.ai
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <button
-                onClick={() => {
-                  const element = document.getElementById('collab-share-card');
-                  if (element) {
-                    html2canvas(element, { scale: 2, backgroundColor: '#FFF4E2', logging: false })
-                      .then((canvas) => {
-                        const link = document.createElement('a');
-                        link.download = `collab-chaos-${result.brand_a.split(' ')[0].toLowerCase()}.png`;
-                        link.href = canvas.toDataURL();
-                        link.click();
-                        trackEvent(result.ref_code, 'download');
-                      });
-                  }
-                }}
-                className="brutal-btn bg-burntToast text-warmCream py-3 font-bold uppercase text-xs tracking-wider"
-              >
-                <Download size={16} /> Download PNG
-              </button>
-
-              <button
-                onClick={() => {
-                  const shareText = encodeURIComponent(
-                    `I just cooked a collab between ${result.brand_a} and ${result.brand_b}! 🍓\n\n"${result.collab_title}"\n\nSee it here: ${window.location.origin}/?ref_by=${result.ref_code}`
-                  );
-                  window.open(`https://wa.me/?text=${shareText}`, '_blank');
-                  trackEvent(result.ref_code, 'share_whatsapp');
-                }}
-                className="brutal-btn bg-[#25D366] text-white py-3 font-bold uppercase text-xs tracking-wider"
-              >
-                <Share2 size={16} /> WhatsApp
-              </button>
-
-              <button
-                onClick={() => {
-                  const shareUrl = `${window.location.origin}/?ref_by=${result.ref_code}`;
-                  window.open(`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}`, '_blank');
-                  trackEvent(result.ref_code, 'share_linkedin');
-                }}
-                className="brutal-btn bg-[#0A66C2] text-white py-3 font-bold uppercase text-xs tracking-wider"
-              >
-                <Share2 size={16} /> LinkedIn
-              </button>
-            </div>
-
-            <div className="brutal-card bg-[#FFFDF9] p-6 border-burntToast">
-              <h3 className="font-condensed text-2xl font-black uppercase mb-4 tracking-tight">JAMMIE PRIORITY WAITLIST</h3>
-
-              <div className="flex items-center justify-between mb-4 bg-warmCream p-3 border-2 border-burntToast rounded-xl">
-                <p className="font-mono text-sm text-burntToast font-bold">
-                  Queue Position: <span className="text-strawberryRed">#{result.queue_position}</span>
-                </p>
-                <button
-                  onClick={() => {
-                    navigator.clipboard.writeText(`${window.location.origin}/?ref_by=${result.ref_code}`);
-                    alert("Link copied!");
-                  }}
-                  className="bg-white border-2 border-burntToast px-3 py-1 rounded-lg font-condensed text-xs font-bold uppercase hover:bg-marmalade transition-colors flex items-center gap-1 shadow-[2px_2px_0px_#1E1412]"
-                >
-                  <Link2 size={12} /> Copy Link
-                </button>
-              </div>
-
-              <p className="text-xs font-bold uppercase text-burntToast/70 mb-4 flex items-center gap-2">
-                <Sparkles size={14} className="text-strawberryRed" /> Refer 1 peer founder → Jump +50 spots
-              </p>
-
-              <div className="h-6 w-full border-[2.5px] border-burntToast bg-white mb-6 overflow-hidden rounded-full p-1 shadow-[inset_2px_2px_4px_rgba(0,0,0,0.1)]">
-                <div className="h-full bg-strawberryRed rounded-full border-r-2 border-burntToast shadow-[2px_0px_0px_rgba(0,0,0,0.2)]" style={{ width: '65%' }}></div>
-              </div>
-
-              <button
-                onClick={() => {
-                  trackEvent(result.ref_code, 'waitlist_click');
-                  window.open(
-                    `https://jammie.ai/?utm_source=collab_chaos&utm_medium=hackathon&utm_campaign=team_brandroast&ref=${result.ref_code}`,
-                    '_blank'
-                  );
-                }}
-                className="w-full brutal-btn bg-marmalade text-burntToast font-condensed text-2xl tracking-wide uppercase py-4"
-              >
-                Join Jammie's Waitlist
-              </button>
-            </div>
-
-            <button
-              onClick={resetGame}
-              className="w-full py-4 font-bold uppercase text-sm tracking-widest text-burntToast/60 hover:text-burntToast transition-colors flex items-center justify-center gap-2"
-            >
-              <ArrowLeft size={16} /> Play Another Brand
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
-  );
+  return <div className="shell"><header className="mast"><a href={window.location.pathname}>Brand<span>Roast</span></a><span>by Jammie AI</span></header>
+    <main>{params.has("campaign") ? <Shared token={params.get("campaign")}/> : <Directory/>}<Waitlist/></main></div>;
 }

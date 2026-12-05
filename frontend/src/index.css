@@ -43,19 +43,55 @@
     box-shadow: 2px 2px 0px #1E1412;
   }
 
-  .marquee-container {
-    overflow: hidden;
-    white-space: nowrap;
-  }
+}
 
-  .marquee-content {
-    display: inline-block;
-    padding-left: 100%;
-    animation: marquee 30s linear infinite;
-  }
+@layer components {
+  body { background-image: radial-gradient(#bcb09f 1px, transparent 1px); }
+  .shell { @apply max-w-4xl px-4 sm:px-8 mx-auto pb-10; }
+  .mast { @apply flex items-baseline justify-between border-b-2 border-burntToast py-5; }
+  .mast a { @apply text-3xl font-black tracking-tight; }
+  .mast a span { @apply text-strawberryRed; }
+  .mast > span, .eyebrow { @apply font-mono text-xs uppercase tracking-wider font-bold; }
+  .intro { @apply py-8 sm:py-12; }
+  .intro h1 { @apply font-condensed uppercase font-bold leading-[0.93] text-6xl sm:text-8xl my-3; }
+  .intro h1 em { @apply text-strawberryRed not-italic; }
+  .intro > p:last-child { @apply max-w-xl text-lg; }
+  .panel, .waitlist { @apply brutal-card p-5 sm:p-7 my-6; }
+  h2, .panel > summary { @apply font-condensed font-bold text-3xl sm:text-4xl; }
+  summary { @apply cursor-pointer; }
+  h4, dt { @apply font-bold; }
+  .field-grid { @apply mt-5 grid sm:grid-cols-2 gap-4; }
+  .wide { @apply sm:col-span-2; }
+  label { @apply block font-bold; }
+  input, select, textarea { @apply w-full min-w-0 block bg-white border-2 border-burntToast rounded-lg p-2.5 mt-1 font-normal; }
+  :focus-visible { outline: 3px solid #7f351a; outline-offset: 3px; }
+  .btn { @apply brutal-btn bg-white px-5 py-2.5 font-bold w-fit max-w-full text-center; }
+  .btn:disabled { @apply opacity-60 cursor-wait; }
+  .primary { @apply bg-strawberryRed text-white; }
+  .text-action { @apply font-bold underline underline-offset-4 py-2.5; }
+  .notice { @apply border-l-4 border-marmalade bg-warmCream p-3 my-3; }
+  .match { @apply bg-white border-2 border-burntToast rounded-xl p-4 sm:p-6; overflow-wrap:anywhere; }
+  .match-head { @apply flex flex-wrap justify-between gap-3 items-start mb-3; }
+  .match-head h3 { @apply font-bold text-2xl leading-tight flex-1; }
+  .match-head > strong { @apply brutal-pill bg-marmalade px-3 py-1 text-sm; }
+  .campaign { @apply border-t-2 border-burntToast pt-5 mt-2 space-y-3; }
+  .campaign-title { @apply font-condensed font-bold text-4xl leading-tight my-3; }
+  .benefits { @apply grid sm:grid-cols-2 gap-4 mt-4; }
+  .benefits > div { @apply border-t border-burntToast/40 pt-2; }
+  .reality { @apply bg-warmCream rounded-lg px-4 py-3 space-y-3; }
+  .reality summary { @apply font-bold; }
+  .share-card { @apply bg-[#fff9eb] border-2 border-burntToast rounded-xl overflow-hidden; overflow-wrap:anywhere; }
+  .card-mast { @apply bg-burntToast text-warmCream font-bold px-5 py-2 flex justify-between items-center; }
+  .card-mast span { @apply font-mono text-xs; }
+  .waitlist { @apply bg-marmalade flex flex-wrap items-center justify-between gap-4; }
+  @media (prefers-reduced-motion: reduce) { .brutal-btn { transition: none; } }
+}
 
-  @keyframes marquee {
-    0% { transform: translate(0, 0); }
-    100% { transform: translate(-100%, 0); }
-  }
+@layer components {
+  .type-grid { @apply grid grid-cols-2 sm:grid-cols-4 gap-3 my-5; }
+  .type-card { @apply brutal-btn flex-col bg-warmCream py-4 font-bold; }
+  .type-card span { @apply text-3xl; }
+  .type-card[aria-pressed="true"] { @apply bg-burntToast text-warmCream; }
+  .drawn-card { @apply border-2 border-burntToast rounded-xl bg-[#feefae] px-5 py-4; }
+  .drawn-card h3 { @apply font-condensed text-3xl font-bold break-words; }
 }
