@@ -1,3 +1,8 @@
+// Default to localhost:8000 in development if not explicitly set
+const DEFAULT_API_URL = import.meta.env.DEV ? "http://localhost:8000" : import.meta.env.VITE_API_URL;
+const API_URL = import.meta.env.VITE_API_URL || DEFAULT_API_URL;
+const USE_MOCK = import.meta.env.VITE_USE_MOCK === "true" || (!import.meta.env.VITE_API_URL && !import.meta.env.DEV);
+
 const MOCK_RESPONSES = {
   mazo: {
     ref_code: "mazo123",
@@ -9,7 +14,8 @@ const MOCK_RESPONSES = {
     collab_tagline: "Comfort that converts.",
     collab_concept: "A limited capsule of oversized linen kurtas with hidden espresso-stain-resistant pockets, co-branded with BeanCraft's \"Night Owl\" dark roast.",
     why_it_works: "Both audiences romanticize late-night creativity — Mazo wears it, BeanCraft fuels it.",
-    queue_position: 384
+    queue_position: 384,
+    arena_feed: []
   },
   celenor: {
     ref_code: "celenor456",
@@ -21,7 +27,8 @@ const MOCK_RESPONSES = {
     collab_tagline: "Routine that sticks.",
     collab_concept: "A 30-day \"Skin + Schedule\" kit: Celénor's niacinamide serum + The Daily Planner's habit-tracking journal with QR-linked AM/PM routine videos.",
     why_it_works: "Skincare addicts and planner nerds share the same dopamine loop — ritual, tracking, visible progress.",
-    queue_position: 412
+    queue_position: 412,
+    arena_feed: []
   },
   default: {
     ref_code: "coffee789",
@@ -33,14 +40,13 @@ const MOCK_RESPONSES = {
     collab_tagline: "Fuel your brain. Plan your chaos.",
     collab_concept: "A monthly subscription: BeanCraft's rotating single-origin + Paper & Ink's undated planner with coffee-ring-proof pages and a \"Tasting Notes\" section.",
     why_it_works: "Coffee rituals and analog planning both sell the same fantasy — control over your morning.",
-    queue_position: 298
+    queue_position: 298,
+    arena_feed: []
   }
 };
 
 export const playCollabChaos = async ({ brand_input, ref_by }) => {
-  const useMock = import.meta.env.VITE_USE_MOCK !== "false" && !import.meta.env.VITE_API_URL;
-
-  if (useMock) {
+  if (USE_MOCK) {
     return new Promise((resolve) => {
       setTimeout(() => {
         const input = brand_input.toLowerCase();
@@ -59,7 +65,7 @@ export const playCollabChaos = async ({ brand_input, ref_by }) => {
     });
   }
 
-  const response = await fetch(`${import.meta.env.VITE_API_URL}/api/play`, {
+  const response = await fetch(`${API_URL}/api/play`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ brand_input, ref_by }),
@@ -68,9 +74,9 @@ export const playCollabChaos = async ({ brand_input, ref_by }) => {
 };
 
 export const trackEvent = async (ref_code, event_type) => {
-  if (import.meta.env.VITE_USE_MOCK !== "false" && !import.meta.env.VITE_API_URL) return;
+  if (USE_MOCK) return;
 
-  fetch(`${import.meta.env.VITE_API_URL}/api/event`, {
+  fetch(`${API_URL}/api/event`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ref_code, event_type }),
@@ -78,12 +84,10 @@ export const trackEvent = async (ref_code, event_type) => {
 };
 
 export const getStats = async () => {
-  const useMock = import.meta.env.VITE_USE_MOCK !== "false" && !import.meta.env.VITE_API_URL;
-
-  if (useMock) {
+  if (USE_MOCK) {
     return { total_plays: 47, total_shares: 19, waitlist_clicks: 12 };
   }
 
-  const response = await fetch(`${import.meta.env.VITE_API_URL}/api/stats`);
+  const response = await fetch(`${API_URL}/api/stats`);
   return response.json();
 };

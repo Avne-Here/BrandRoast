@@ -5,57 +5,188 @@
 @layer base {
   body {
     background-color: #FFF4E2;
-    background-image: radial-gradient(#1E1412 1px, transparent 1px);
-    background-size: 20px 20px;
-    @apply text-burntToast min-h-screen font-sans;
+    background-image: radial-gradient(rgba(30, 20, 18, 0.14) 1.2px, transparent 1.2px);
+    background-size: 18px 18px;
+    @apply text-[#1E1412] min-h-screen font-sans antialiased;
+  }
+
+  * {
+    @apply selection:bg-[#FDE047] selection:text-[#1E1412];
   }
 }
 
 @layer components {
-  .brutal-card {
-    background: #FFFDF9;
-    border: 2.5px solid #1E1412;
-    border-radius: 16px;
-    box-shadow: 6px 6px 0px #1E1412;
+  /* === JAMMIE CARDS === */
+  .jammie-card {
+    background: #FFFDF8;
+    border: 3px solid #1E1412;
+    border-radius: 20px;
+    box-shadow: 7px 7px 0px #1E1412;
   }
 
-  .brutal-btn {
+  .jammie-card-sm {
+    background: #FFFDF8;
     border: 2.5px solid #1E1412;
     border-radius: 14px;
     box-shadow: 4px 4px 0px #1E1412;
-    transition: all 0.12s ease;
+  }
+
+  /* === JAMMIE BUTTONS === */
+  .jammie-btn {
+    border: 3px solid #1E1412;
+    border-radius: 14px;
+    box-shadow: 5px 5px 0px #1E1412;
+    transition: transform 0.1s ease, box-shadow 0.1s ease;
     @apply cursor-pointer flex items-center justify-center gap-2;
   }
 
-  .brutal-btn:hover {
-    @apply -translate-x-[2px] -translate-y-[2px];
-    box-shadow: 6px 6px 0px #1E1412;
+  .jammie-btn:hover {
+    transform: translateX(-2px) translateY(-2px);
+    box-shadow: 7px 7px 0px #1E1412;
   }
 
-  .brutal-btn:active {
-    @apply translate-x-[3px] translate-y-[3px];
+  .jammie-btn:active {
+    transform: translateX(4px) translateY(4px);
     box-shadow: 1px 1px 0px #1E1412;
   }
 
-  .brutal-pill {
-    border: 2px solid #1E1412;
+  /* === JAMMIE PILLS / TAGS === */
+  .jammie-pill {
+    border: 2.5px solid #1E1412;
     border-radius: 9999px;
     box-shadow: 2px 2px 0px #1E1412;
   }
 
-  .marquee-container {
-    overflow: hidden;
-    white-space: nowrap;
+  /* === MARQUEE / TICKER === */
+  .marquee-track {
+    display: flex;
+    animation: marquee 20s linear infinite;
   }
 
-  .marquee-content {
-    display: inline-block;
-    padding-left: 100%;
-    animation: marquee 30s linear infinite;
+  .marquee-track:hover {
+    animation-play-state: paused;
   }
 
   @keyframes marquee {
-    0% { transform: translate(0, 0); }
-    100% { transform: translate(-100%, 0); }
+    0% { transform: translateX(0); }
+    100% { transform: translateX(-50%); }
   }
+
+  /* === ANIMATIONS === */
+  @keyframes slide-in-up {
+    from { opacity: 0; transform: translateY(16px) scale(0.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  @keyframes fade-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes pulse-glow {
+    0%, 100% { box-shadow: 5px 5px 0px #1E1412; }
+    50% { box-shadow: 5px 5px 0px #1E1412, 0 0 24px rgba(215, 25, 47, 0.35); }
+  }
+
+  @keyframes blink-dot {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  .animate-slide-in-up {
+    animation: slide-in-up 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    opacity: 0;
+  }
+
+  .animate-fade-in {
+    animation: fade-in 0.4s ease-out forwards;
+  }
+
+  .animate-pulse-glow {
+    animation: pulse-glow 2s ease-in-out infinite;
+  }
+
+  .animate-blink {
+    animation: blink-dot 1.2s ease-in-out infinite;
+  }
+
+  /* === INPUT STYLING === */
+  .jammie-input {
+    background: #FFFFFF;
+    border: 3px solid #1E1412;
+    border-radius: 12px;
+    box-shadow: 4px 4px 0px #1E1412;
+    @apply px-4 py-4 text-base font-bold text-[#1E1412] placeholder:text-[#1E1412]/40 w-full outline-none;
+  }
+
+  .jammie-input:focus {
+    box-shadow: 4px 4px 0px #1E1412, 0 0 0 3px #FDE047;
+  }
+
+  /* === SPEECH BUBBLE ROAST === */
+  .roast-bubble {
+    position: relative;
+    background: #FFFFFF;
+    border: 2.5px solid #1E1412;
+    border-radius: 16px;
+    box-shadow: 4px 4px 0px #1E1412;
+    padding: 1.25rem;
+  }
+
+  .roast-bubble::before {
+    content: '';
+    position: absolute;
+    bottom: -12px;
+    left: 28px;
+    width: 0;
+    height: 0;
+    border-left: 12px solid transparent;
+    border-right: 12px solid transparent;
+    border-top: 14px solid #1E1412;
+    filter: drop-shadow(2px 2px 0 #1E1412);
+  }
+
+  .roast-bubble::after {
+    content: '';
+    position: absolute;
+    bottom: -8px;
+    left: 30px;
+    width: 0;
+    height: 0;
+    border-left: 10px solid transparent;
+    border-right: 10px solid transparent;
+    border-top: 12px solid #FFFFFF;
+  }
+
+  /* === ARENA FEED CARD === */
+  .arena-card {
+    background: #FFFFFF;
+    border: 2.5px solid #1E1412;
+    border-radius: 14px;
+    box-shadow: 4px 4px 0px #1E1412;
+    @apply p-4;
+  }
+
+  /* === COLLAB POSTER CARD === */
+  .collab-poster {
+    background: #FFFDF8;
+    border: 3px solid #1E1412;
+    border-radius: 20px;
+    box-shadow: 8px 8px 0px #1E1412;
+    overflow: hidden;
+  }
+
+  /* === BRAND ACCENT COLORS === */
+  .accent-marmalade { @apply bg-[#F28C1B] text-[#1E1412]; }
+  .accent-mint { @apply bg-[#86EFAC] text-[#1E1412]; }
+  .accent-lavender { @apply bg-[#C4B5FD] text-[#1E1412]; }
+  .accent-strawberry { @apply bg-[#D7192F] text-[#FFF4E2]; }
+  .accent-yellow { @apply bg-[#FDE047] text-[#1E1412]; }
+  .accent-burnt { @apply bg-[#1E1412] text-[#FDE047]; }
+  .accent-blackcurrant { @apply bg-[#3A1B4A] text-[#FDE047]; }
+
+  /* === FONT UTILITIES === */
+  .font-sofia { font-family: 'Sofia Sans Extra Condensed', sans-serif; }
+  .font-hanken { font-family: 'Hanken Grotesk', sans-serif; }
+  .font-jetbrains { font-family: 'JetBrains Mono', monospace; }
 }
