@@ -1,8 +1,11 @@
 node_modules/
 .env
-frontend/.env
-backend/.env
+.env.*
+!.env.example
+.venv/
+venv/
 __pycache__/
+.pytest_cache/
 *.db
 *.sqlite3
 .claude/
