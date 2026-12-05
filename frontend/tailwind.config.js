@@ -18,8 +18,18 @@ export default {
         condensed: ['"Sofia Sans Extra Condensed"', 'sans-serif'],
         mono: ['"JetBrains Mono"', 'monospace'],
       },
+      borderWidth: {
+        comic: "2px",
+      },
+      boxShadow: {
+        hard: "8px 8px 0 0 #1E1412",
+      },
+      borderRadius: {
+        sm: "4px",
+        md: "6px",
+        lg: "8px",
+      },
     },
   },
   plugins: [],
 }
-
