@@ -1,0 +1,9 @@
+node_modules/
+.env
+frontend/.env
+backend/.env
+__pycache__/
+*.db
+*.sqlite3
+.claude/
+CLAUDE.md
