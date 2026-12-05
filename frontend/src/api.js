@@ -1,93 +1,125 @@
-// Default to localhost:8000 in development if not explicitly set
-const DEFAULT_API_URL = import.meta.env.DEV ? "http://localhost:8000" : import.meta.env.VITE_API_URL;
-const API_URL = import.meta.env.VITE_API_URL || DEFAULT_API_URL;
-const USE_MOCK = import.meta.env.VITE_USE_MOCK === "true" || (!import.meta.env.VITE_API_URL && !import.meta.env.DEV);
+const base = (import.meta.env.VITE_API_URL || "/api").replace(/\/+$/, "");
 
-const MOCK_RESPONSES = {
-  mazo: {
-    ref_code: "mazo123",
-    brand_a: "Mazo (Indo-Western)",
-    brand_b: "BeanCraft Coffee",
-    roast_a: "You sell ₹3,000 kurtas to people who wear sweatpants by noon.",
-    roast_b: "You charge ₹500 for coffee that fuels 3am doom-scrolling, not productivity.",
-    collab_title: "Midnight Chai & Kurtas",
-    collab_tagline: "Comfort that converts.",
-    collab_concept: "A limited capsule of oversized linen kurtas with hidden espresso-stain-resistant pockets, co-branded with BeanCraft's \"Night Owl\" dark roast.",
-    why_it_works: "Both audiences romanticize late-night creativity — Mazo wears it, BeanCraft fuels it.",
-    queue_position: 384,
-    arena_feed: []
-  },
-  celenor: {
-    ref_code: "celenor456",
-    brand_a: "Celénor (Skincare)",
-    brand_b: "The Daily Planner Co.",
-    roast_a: "You promise glass skin but your customers sleep with makeup on after wine.",
-    roast_b: "You sell ₹2,000 planners to people who wing it on Notion.",
-    collab_title: "Glow & Goals",
-    collab_tagline: "Routine that sticks.",
-    collab_concept: "A 30-day \"Skin + Schedule\" kit: Celénor's niacinamide serum + The Daily Planner's habit-tracking journal with QR-linked AM/PM routine videos.",
-    why_it_works: "Skincare addicts and planner nerds share the same dopamine loop — ritual, tracking, visible progress.",
-    queue_position: 412,
-    arena_feed: []
-  },
-  default: {
-    ref_code: "coffee789",
-    brand_a: "BeanCraft Coffee",
-    brand_b: "Paper & Ink Stationery",
-    roast_a: "You sell \"artisan\" beans to people who drink it cold in a travel mug.",
-    roast_b: "You sell ₹800 notebooks to people who take notes on their phone.",
-    collab_title: "Brew & Blueprint",
-    collab_tagline: "Fuel your brain. Plan your chaos.",
-    collab_concept: "A monthly subscription: BeanCraft's rotating single-origin + Paper & Ink's undated planner with coffee-ring-proof pages and a \"Tasting Notes\" section.",
-    why_it_works: "Coffee rituals and analog planning both sell the same fantasy — control over your morning.",
-    queue_position: 298,
-    arena_feed: []
+export class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
   }
-};
+}
 
-export const playCollabChaos = async ({ brand_input, ref_by }) => {
-  if (USE_MOCK) {
-    return new Promise((resolve) => {
-      setTimeout(() => {
-        const input = brand_input.toLowerCase();
-        let mock = MOCK_RESPONSES.default;
-        if (input.includes("mazo") || input.includes("indo-western")) mock = MOCK_RESPONSES.mazo;
-        else if (input.includes("celenor") || input.includes("skincare")) mock = MOCK_RESPONSES.celenor;
-        else if (input.includes("coffee") || input.includes("beancraft")) mock = MOCK_RESPONSES.default;
-
-        resolve({
-          ...mock,
-          brand_a: input.includes("mazo") ? "Mazo (Indo-Western)" :
-                   input.includes("celenor") ? "Celénor (Skincare)" :
-                   input.includes("coffee") ? "BeanCraft Coffee" : brand_input,
-        });
-      }, 1500);
+export async function api(path, { method = "GET", body, signal } = {}) {
+  const deadline = AbortSignal.timeout(65000);
+  let response;
+  try {
+    response = await fetch(base + path, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined,
+      signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
     });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new ApiError(
+      deadline.aborted
+        ? "The request timed out. Please try again."
+        : "Couldn't reach BrandRoast. Check your connection and try again.",
+      0
+    );
   }
-
-  const response = await fetch(`${API_URL}/api/play`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ brand_input, ref_by }),
-  });
-  return response.json();
-};
-
-export const trackEvent = async (ref_code, event_type) => {
-  if (USE_MOCK) return;
-
-  fetch(`${API_URL}/api/event`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ref_code, event_type }),
-  }).catch(() => {});
-};
-
-export const getStats = async () => {
-  if (USE_MOCK) {
-    return { total_plays: 47, total_shares: 19, waitlist_clicks: 12 };
+  if (response.status === 204) return null;
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    throw new ApiError(
+      "The API returned an unreadable response. Check the API address.",
+      response.status
+    );
   }
+  if (!response.ok) {
+    const detail = Array.isArray(data.detail)
+      ? data.detail
+          .map((e) => (e.loc?.at(-1) || "Profile") + " — " + e.msg)
+          .join(". ")
+      : data.detail;
+    throw new ApiError(
+      typeof detail === "string" ? detail : "The request failed. Please try again.",
+      response.status
+    );
+  }
+  return { data, total: Number(response.headers.get("X-Total-Count") || 0) };
+}
 
-  const response = await fetch(`${API_URL}/api/stats`);
-  return response.json();
+export function track(event, ref = "") {
+  if (import.meta.env.VITE_ANALYTICS_ENABLED === "false" || navigator.doNotTrack === "1")
+    return;
+  fetch(base + "/events", {
+    method: "POST",
+    keepalive: true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ event, ref }),
+  }).catch(() => {}); // Optional telemetry must never interrupt the user action.
+}
+
+// ─── Instagram Roast & Collab Flow Endpoints ───
+
+export async function getPost(postId) {
+  return api(`/post/${postId}`).then((r) => r.data);
+}
+
+export async function roastHandle(handle) {
+  return api("/roast-handle", { method: "POST", body: { handle } }).then(
+    (r) => r.data
+  );
+}
+
+export async function createCollabPost(brandAHandle, brandBHandle) {
+  return api("/collab-post", {
+    method: "POST",
+    body: { brand_a_handle: brandAHandle, brand_b_handle: brandBHandle },
+  }).then((r) => r.data);
+}
+
+export async function unlockCollabPost(postId) {
+  return api(`/collab-post/${postId}/unlock`, { method: "POST" }).then(
+    (r) => r.data
+  );
+}
+
+// ─── Legacy Collab Chaos Endpoints (preserved) ───
+
+export async function playCollabChaos({ brand_input, ref_by }) {
+  return api("/play", { method: "POST", body: { brand_input, ref_by } }).then(
+    (r) => r.data
+  );
+}
+
+export async function trackEvent(ref_code, event_type) {
+  return api("/event", {
+    method: "POST",
+    body: { ref_code, event_type },
+  }).then((r) => r.data);
+}
+
+export async function getStats() {
+  return api("/stats").then((r) => r.data);
+}
+
+export const referral = () => {
+  const ref = new URLSearchParams(window.location.search).get("ref");
+  return /^[a-f0-9]{32}$/.test(ref || "") ? ref : "";
 };
+
+export function waitlistUrl(ref) {
+  try {
+    const url = new URL(import.meta.env.VITE_WAITLIST_URL || "https://jammie.ai/");
+    if (url.protocol !== "https:" || url.username || url.password) return null;
+    url.searchParams.set("utm_source", "collab_chaos");
+    url.searchParams.set("utm_medium", "hackathon");
+    url.searchParams.set("utm_campaign", "team_brandroast");
+    if (ref) url.searchParams.set("ref", ref);
+    return url.href;
+  } catch {
+    return null;
+  }
+}

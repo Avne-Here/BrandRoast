@@ -1,23 +1,12 @@
-import pytest
-from fastapi.testclient import TestClient
+def test_root_and_readiness(client):
+    assert client.get("/").json() == {"message": "Welcome to BrandRoast Backend!"}
+    assert client.get("/health/ready").json() == {"status": "ready"}
+    assert client.get("/nonexistent").status_code == 404
 
-from main import app
 
-client = TestClient(app)
-
-# Test health check endpoint
-def test_health_check():
-    response = client.get("/")
-    assert response.status_code == 200
-    assert response.json()["message"] == "Welcome to BrandRoast Backend!"
-
-# Test invalid path returns 404
-def test_invalid_path():
-    response = client.get("/nonexistent")
-    assert response.status_code == 404
-
-# Test CORS headers (basic check)
-def test_cors_headers():
-    response = client.get("/")
-    assert "access-control-allow-origin" in response.headers
-    assert "access-control-allow-methods" in response.headers
+def test_cors(client):
+    headers = {"Origin": "http://localhost:5173", "Access-Control-Request-Method": "POST"}
+    r = client.options("/register-business", headers=headers)
+    assert r.headers["access-control-allow-origin"] == headers["Origin"]
+    r = client.options("/register-business", headers=headers | {"Origin": "https://unrelated.invalid"})
+    assert "access-control-allow-origin" not in r.headers

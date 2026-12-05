@@ -1,128 +1,39 @@
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.ext.declarative import declarative_base
 
-from main import app
-from app.database.connection import get_db, DATABASE_URL, engine
-from app.database.models import Business as BusinessModel
-from app.schemas.business import Business
+from conftest import PROFILES
 
-# Use an in-memory SQLite database for testing
-SQLALCHEMY_DATABASE_URL = "sqlite:///./test.db"
 
-engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False})
-TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+def test_registration_round_trip(client):
+    result = client.post("/register-business", json=PROFILES[0])
+    assert result.status_code == 200
+    assert client.get("/businesses").json() == [dict(PROFILES[0], id=result.json()["id"])]
 
-Base = declarative_base()
 
-def override_get_db():
-    try:
-        db = TestingSessionLocal()
-        yield db
-    finally:
-        db.close()
+@pytest.mark.parametrize("change", [{"collaboration_goal": None}, {"business_description": "AB"},
+                                    {"business_name": "  "}, {"industry": "a" * 101}, {"location": " x "}])
+def test_input_validation(client, change):
+    assert client.post("/register-business", json=PROFILES[0] | change).status_code == 422
 
-app.dependency_overrides[get_db] = override_get_db
 
-client = TestClient(app)
+def test_missing_input(client):
+    assert client.post("/register-business", json={}).status_code == 422
 
-@pytest.fixture(autouse=True)
-def setup_database():
-    # Create tables
-    Base.metadata.create_all(bind=engine)
-    yield
-    # Drop tables
-    Base.metadata.drop_all(bind=engine)
 
-# Test valid business registration
-def test_register_business_valid():
-    business_data = {
-        "business_name": "Test Restaurant",
-        "industry": "Food & Beverage",
-        "location": "New York",
-        "target_audience": "Food enthusiasts",
-        "business_description": "A great restaurant with excellent food",
-        "collaboration_goal": "Increase brand awareness"
-    }
-    response = client.post("/register-business", json=business_data)
-    assert response.status_code == 200
-    assert response.json()["business_name"] == "Test Restaurant"
-    assert response.json()["id"] is not None
+def test_duplicate_registration(client, db):
+    from sqlalchemy import select
+    from app.database.models import EngagementCount
+    with ThreadPoolExecutor(2) as pool:
+        records = list(pool.map(lambda _: client.post("/register-business", json=PROFILES[0]).json(), range(2)))
+    assert records[0]["id"] == records[1]["id"]
+    assert client.post("/register-business", json=PROFILES[0] | {"business_name": "qa  crumb BAKERY",
+        "target_audience": "Young photographers"}).status_code == 409
+    assert len(client.get("/businesses").json()) == 1
+    assert db.scalar(select(EngagementCount.count).where(EngagementCount.event == "business_registered")) == 1
 
-# Test invalid business registration - missing required fields
-def test_register_business_missing_fields():
-    business_data = {
-        "business_name": "Test Restaurant",
-        "industry": "Food & Beverage",
-        "location": "New York",
-        "target_audience": "Food enthusiasts",
-        "business_description": "A great restaurant"
-        # Missing collaboration_goal
-    }
-    response = client.post("/register-business", json=business_data)
-    assert response.status_code == 422
-    assert "collaboration_goal" in str(response.text)
 
-# Test invalid business registration - blank values
-def test_register_business_blank_values():
-    business_data = {
-        "business_name": "   ",
-        "industry": "   ",
-        "location": "   ",
-        "target_audience": "   ",
-        "business_description": "   ",
-        "collaboration_goal": "   "
-    }
-    response = client.post("/register-business", json=business_data)
-    assert response.status_code == 422
-    assert "cannot contain only spaces" in str(response.text)
-
-# Test invalid business registration - too short values
-def test_register_business_min_length():
-    business_data = {
-        "business_name": "AB",
-        "industry": "AB",
-        "location": "AB",
-        "target_audience": "AB",
-        "business_description": "AB",
-        "collaboration_goal": "AB"
-    }
-    response = client.post("/register-business", json=business_data)
-    assert response.status_code == 422
-    assert "String should have at least 2 characters" in str(response.text)
-
-# Test invalid business registration - too long values
-def test_register_business_max_length():
-    business_data = {
-        "business_name": "A" * 101,
-        "industry": "A" * 101,
-        "location": "A" * 151,
-        "target_audience": "A" * 201,
-        "business_description": "A" * 1001,
-        "collaboration_goal": "A" * 501
-    }
-    response = client.post("/register-business", json=business_data)
-    assert response.status_code == 422
-    assert "String should have at most 100 characters" in str(response.text)
-
-# Test SQL injection attempt
-def test_register_business_sql_injection():
-    business_data = {
-        "business_name": "Test'; DROP TABLE businesses; --",
-        "industry": "Food & Beverage",
-        "location": "New York",
-        "target_audience": "Food enthusiasts",
-        "business_description": "A great restaurant",
-        "collaboration_goal": "Increase brand awareness"
-    }
-    response = client.post("/register-business", json=business_data)
-    assert response.status_code == 200
-    # Verify the business name was sanitized
-    db = TestingSessionLocal()
-    business = db.query(BusinessModel).first()
-    assert business.business_name == "Test'; DROP TABLE businesses; --"
-    # Verify no SQL injection occurred by checking only one business exists
-    assert db.query(BusinessModel).count() == 1
-    db.close()
+def test_punctuation_is_stored_as_text(client):
+    name = "QA O'Brien -- & Co."
+    assert client.post("/register-business", json=PROFILES[0] | {"business_name": name}).json()["business_name"] == name
+    assert len(client.get("/businesses").json()) == 1
